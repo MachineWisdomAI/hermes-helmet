@@ -37,7 +37,7 @@ DEFAULT_INTERPRETERS = (
     "/usr/bin/python3",
 )
 # import name -> distribution name in the lock
-IMPORTS = {"docx": "python-docx", "pptx": "python-pptx", "PIL": "pillow", "lxml": "lxml"}
+IMPORTS = {"docx": "python-docx", "pptx": "python-pptx", "openpyxl": "openpyxl", "PIL": "pillow", "lxml": "lxml"}
 LOCKED = re.compile(r"^([A-Za-z0-9_.-]+)==([^\s\\]+)", re.MULTILINE)
 
 

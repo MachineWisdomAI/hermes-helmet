@@ -4,7 +4,7 @@
     smoke.py documents [--skills-root DIR]
     smoke.py diagram   [--assets DIR]
 
-``documents`` runs the *bundled* Hermes ``docx`` and ``powerpoint`` skill scripts
+``documents`` runs the *bundled* Hermes Word and PowerPoint skill scripts
 with the interpreter that runs this file (``sys.executable``), so run it once
 per image interpreter. It creates, reads and edits a DOCX (body text and a
 table cell) and a PPTX (slide order, text and speaker notes), and asserts the
@@ -65,8 +65,12 @@ def run_json(argv: list[str]) -> dict:
 
 def smoke_documents(skills_root: Path) -> dict:
     py = sys.executable
-    docx_dir = skills_root / "docx" / "scripts"
-    pptx_dir = skills_root / "powerpoint" / "scripts"
+    office_dir = skills_root / "microsoft-office" / "scripts"
+    if office_dir.is_dir():
+        docx_dir = pptx_dir = office_dir
+    else:
+        docx_dir = skills_root / "docx" / "scripts"
+        pptx_dir = skills_root / "powerpoint" / "scripts"
     for script in (
         docx_dir / "docx_create.py",
         docx_dir / "docx_read.py",

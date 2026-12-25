@@ -391,6 +391,12 @@ class VerifyTests(WritingSetupTestCase):
         self.assertEqual(ws.office_rendering_status(lambda name: "/usr/bin/soffice" if name == "soffice" else None), "available")
         self.assertEqual(ws.office_rendering_status(lambda name: None), "unavailable")
 
+    def test_verify_accepts_the_combined_office_skill(self) -> None:
+        self.configure()
+        self.native.discovered_skills = lambda profile: {"microsoft-office", "diagram", "example-writing-guidance"}
+        report = self.verify()
+        self.assertTrue(report["ok"], report)
+
     def test_verify_runs_each_image_interpreter_and_fails_when_one_cannot_run_the_skills(self) -> None:
         self.configure()
         seen: list[list[str]] = []

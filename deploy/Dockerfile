@@ -130,7 +130,7 @@ CMD ["gateway", "run"]
 #
 # Adds document and diagram capability to the same image, at build time only:
 # hash-locked python-docx and python-pptx for every interpreter the bundled
-# Hermes `docx`/`powerpoint` skills can run under, plus the offline Mermaid
+# Hermes Office skill can run under, plus the offline Mermaid
 # render bundle fetched at a full pinned gstack commit. Node and Chromium are the
 # base image's own. Nothing is installed at runtime or into a profile user site.
 # The final `runtime` stage below keeps a plain build identical to the image
