@@ -5,6 +5,13 @@ All notable changes to Hermes Helmet are recorded here. The project follows
 
 ## Unreleased
 
+- Pin the Docker runtime base to Hermes Agent 1.1.1 and use its bundled
+  Microsoft Office skill in the writing image.
+- Update the runtime image to GitHub CLI 2.108.0, built with Go 1.27.5 and
+  x/net 0.64.0.
+- Verify the company contract using the worker model's context window or its
+  explicit context-file limit.
+
 - Consume review-only enrollments in native requested-review intake. A repository
   accepted through `prepare-repo --purpose review` now has its pending reviewer
   request queued as the ordinary managed review task, without becoming eligible

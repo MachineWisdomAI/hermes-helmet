@@ -3,7 +3,7 @@
 
 Build-time only (run by ``deploy/Dockerfile`` as root); never at runtime and never
 into a profile user site. The Hermes base image has three interpreters that the
-bundled ``docx`` and ``powerpoint`` skills can reach, and none shares a site
+bundled Microsoft Office skill can reach, and none shares a site
 directory with another:
 
 - ``/opt/hermes/.venv/bin/python`` -- CPython 3.14, the Hermes virtual environment
@@ -37,7 +37,7 @@ DEFAULT_INTERPRETERS = (
     "/usr/bin/python3",
 )
 # import name -> distribution name in the lock
-IMPORTS = {"docx": "python-docx", "pptx": "python-pptx", "PIL": "pillow", "lxml": "lxml"}
+IMPORTS = {"docx": "python-docx", "pptx": "python-pptx", "openpyxl": "openpyxl", "PIL": "pillow", "lxml": "lxml"}
 LOCKED = re.compile(r"^([A-Za-z0-9_.-]+)==([^\s\\]+)", re.MULTILINE)
 
 

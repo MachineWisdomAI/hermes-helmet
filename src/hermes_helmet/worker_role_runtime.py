@@ -274,10 +274,10 @@ def recover_owned_identity(root: Path, profile: str) -> None:
     _atomic_replace_identity(soul, data)
 
 
-def _load_effective_identity(home: Path) -> str | None:
+def _load_effective_identity(home: Path, *, config_home: Path | None = None) -> str | None:
     """Identity Hermes will inject for this home, via the installed loader when present."""
     try:
-        from agent.prompt_builder import load_soul_md
+        from agent.prompt_builder import CONTEXT_FILE_MAX_CHARS, load_soul_md
         from hermes_constants import reset_hermes_home_override, set_hermes_home_override
     except ImportError:
         return _read_profile_identity(home)
@@ -287,7 +287,27 @@ def _load_effective_identity(home: Path) -> str | None:
     with tempfile.TemporaryDirectory() as scratch:
         token = set_hermes_home_override(scratch)
         try:
-            return load_soul_md(home_override=home)
+            context_length = None
+            config_path = (config_home or home) / "config.yaml"
+            identity = _read_profile_identity(home)
+            if identity and config_path.is_file():
+                config = _read_config(config_path)
+                limit = config.get("context_file_max_chars")
+                if isinstance(limit, (int, float)) and limit > 0:
+                    (Path(scratch) / "config.yaml").write_text(
+                        _yaml_dump({"context_file_max_chars": limit}), encoding="utf-8"
+                    )
+                elif len(identity) > CONTEXT_FILE_MAX_CHARS:
+                    from agent.model_metadata import get_model_context_length
+
+                    model = config.get("model")
+                    if isinstance(model, dict) and model.get("default"):
+                        context_length = get_model_context_length(
+                            model["default"],
+                            provider=model.get("provider") or "",
+                            config_context_length=model.get("context_length"),
+                        )
+            return load_soul_md(context_length=context_length, home_override=home)
         finally:
             reset_hermes_home_override(token)
 
@@ -304,21 +324,24 @@ def _read_profile_identity(home: Path) -> str | None:
     return text or None
 
 
-def _company_identity(root: Path) -> str:
+def _company_identity(root: Path, *, config_home: Path) -> str:
     source = root / "SOUL.md"
     if source.is_symlink() or not source.is_file():
         raise RuntimeError("action required: company contract is missing")
-    loaded = _load_effective_identity(root)
+    loaded = _load_effective_identity(root, config_home=config_home)
     if not loaded:
         raise RuntimeError("action required: company contract is empty")
     return loaded
 
 
-def _require_delivered_identity(root: Path, home: Path, contract: str) -> None:
+def _require_delivered_identity(root: Path, home: Path) -> None:
     soul = home / "SOUL.md"
     source = root / "SOUL.md"
     if soul.is_symlink() and not _approved_soul_link(soul, source):
         raise RuntimeError(f"action required: unexpected SOUL symlink for {home.name}")
+    # Compare both files under the same role settings. The coordinator may have
+    # no model or use a different model window from the worker.
+    contract = _company_identity(root, config_home=home)
     loaded = _load_effective_identity(home)
     if not loaded or loaded != contract or loaded.count(contract) != 1:
         raise RuntimeError(f"action required: company contract missing or stale for {home.name}")
@@ -386,9 +409,8 @@ def verify(root: Path, roles: WorkerRoles, *, provider: str, model: str, turns: 
             config = _read_config(home / "config.yaml")
             if migrate_config(config, preferences.get(home.name, "medium")) != config:
                 raise RuntimeError(f"Sonnet effort policy drift: {home.name}")
-    contract = _company_identity(root)
     for _, name in roles.profiles:
-        _require_delivered_identity(root, root / "profiles" / name, contract)
+        _require_delivered_identity(root, root / "profiles" / name)
 
 
 def create_profile(name: str, role: str, hermes_bin: str = HERMES) -> None:

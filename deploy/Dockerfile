@@ -1,12 +1,12 @@
-ARG HERMES_BASE_IMAGE=nousresearch/hermes-agent:v0.23.3@sha256:3e9fe4c6ef36490f43aa0d0d80f9df64e9c92a576eee3042f1a97c8813c05355
+ARG HERMES_BASE_IMAGE=nousresearch/hermes-agent:v1.1.1@sha256:ddd4943cdf27b97202d3d045490bc4413cddfffd7d91ba7b04f06964b977ec6f
 FROM ${HERMES_BASE_IMAGE} AS helmet
 
 ARG HERMES_BASE_IMAGE
 ARG HERMES_HELMET_SOURCE_COMMIT=unknown
 ARG HERMES_HELMET_VERSION=0.0.0-dev
-ARG GH_CLI_VERSION=2.105.0
-ARG GH_CLI_SHA256_AMD64=79e7ab5db738c48777b696e374f8b428f0647debfb424f44d2f426370407fe2f
-ARG GH_CLI_SHA256_ARM64=b1278c75107423d818f1937fd92cafc9e5e9b606631568f68d7fb816f5885a02
+ARG GH_CLI_VERSION=2.108.0
+ARG GH_CLI_SHA256_AMD64=09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e
+ARG GH_CLI_SHA256_ARM64=46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02
 ARG CLAUDE_CODE_VERSION=2.1.286
 ARG CLAUDE_CODE_SHA256_AMD64=fe503f65c6289d59c23e5b21ae44f03583f997dd33a2cbfc75ab4f96fb8fc73f
 ARG CLAUDE_CODE_SHA256_ARM64=0292fa22ac2fd43e16be9d0e511ddd8347280d6e0ebaca744ef5b27e05d8d0f8
@@ -38,7 +38,7 @@ USER root
 # Reword just that comment. Fail if the pinned source changes.
 RUN set -eux; \
     redactor=/opt/hermes/agent/redact_secret_sources.py; \
-    printf '%s  %s\n' dacee6fe3409a1a5b947aa7aa833e6f848503a1f31a091d73599777bbf3908c3 "$redactor" | sha256sum -c -; \
+    printf '%s  %s\n' cedb4ad234523403f05e42b193af63af0387fc75f002e4ab4d2a3c007212e1dd "$redactor" | sha256sum -c -; \
     sed -i 's/^# service-account JSON (.*) or a short trailer/# service-account JSON header or a short trailer/' "$redactor"
 
 RUN set -eux; \
@@ -130,7 +130,7 @@ CMD ["gateway", "run"]
 #
 # Adds document and diagram capability to the same image, at build time only:
 # hash-locked python-docx and python-pptx for every interpreter the bundled
-# Hermes `docx`/`powerpoint` skills can run under, plus the offline Mermaid
+# Hermes Office skill can run under, plus the offline Mermaid
 # render bundle fetched at a full pinned gstack commit. Node and Chromium are the
 # base image's own. Nothing is installed at runtime or into a profile user site.
 # The final `runtime` stage below keeps a plain build identical to the image

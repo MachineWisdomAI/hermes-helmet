@@ -20,8 +20,8 @@ the provider and credentials.
 | Piece | Where it comes from |
 | --- | --- |
 | Hermes Agent, Node, Chromium | The pinned base image in `deploy/Dockerfile` |
-| `docx` and `powerpoint` skills | Bundled with that Hermes release |
-| `python-docx`, `python-pptx` and their dependencies | `deploy/writing/requirements.lock`, hash-locked, installed at build time into every image Python |
+| `microsoft-office` skill | Bundled with Hermes Agent 1.1.1 |
+| `python-docx`, `python-pptx`, `openpyxl` and their dependencies | `deploy/writing/requirements.lock`, hash-locked, installed at build time into every image Python |
 | `diagram` skill: Mermaid to `.svg` and `.png`, offline | [gstack](https://github.com/garrytan/gstack) render bundle at a pinned commit, plus a small adapter, `deploy/writing/skills/diagram/scripts/render.mjs` |
 | Neutral guidance skill `example-writing-guidance` | `examples/writing/guidance/` |
 | One profile named `writing` | `python -m hermes_helmet.writing_setup configure` |
@@ -69,7 +69,7 @@ The build selects the `writing` target of `deploy/Dockerfile`. It fails if:
 - the bundle's dependency list differs from `deploy/writing/bundle-deps.json`,
   the list its notice was checked against;
 - a Python library is missing from the lock or fails its hash;
-- the bundled `docx` and `powerpoint` skills cannot create, read and edit a file
+- the bundled Office skill cannot create, read and edit a DOCX or PPTX
   under **each** of the image's three Pythons, or the diagram command cannot
   render a fixture offline.
 
@@ -163,7 +163,8 @@ docker compose run --rm --no-deps --entrypoint python hermes \
 
 It prints one JSON report and exits nonzero on any failed check. It checks the
 marker, `profile-check`'s settings, the plugin files, the capability directory,
-the fixed dispatch allowlist, native skill discovery of `docx`, `powerpoint`,
+the fixed dispatch allowlist, native skill discovery of `microsoft-office`
+(or the legacy `docx` and `powerpoint` pair),
 `diagram` and `example-writing-guidance`, the document skills under each image
 Python, and an offline diagram render. It also reports `office_visual_rendering`.
 That value is informational: `unavailable` does not fail verification.
@@ -294,7 +295,7 @@ Structural checks do not establish pagination or slide layout.
 
 | Area | Supported | Not supported |
 | --- | --- | --- |
-| Formats | `.docx` and `.pptx`, built with the image's `docx` and `powerpoint` skills | Other formats; PDF output |
+| Formats | `.docx` and `.pptx`, built with the image's Office skill | Other formats; PDF output |
 | Diagrams | Mermaid source to `.svg` and `.png`, embedded as PNG | Excalidraw, other diagram languages, hand-drawn images |
 | Attachments | Files up to 25 MiB each | Larger files |
 | Dispatch | The fixed allowlist `[writing]` | A profile you add later, until you add it yourself |

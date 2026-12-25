@@ -538,8 +538,10 @@ def verify(
                 )
             )
 
-            wanted = {*DOCUMENT_SKILLS, DIAGRAM_SKILL, GUIDANCE_SKILL}
             seen = set(native.discovered_skills(WRITING_PROFILE))
+            wanted = {DIAGRAM_SKILL, GUIDANCE_SKILL}
+            if "microsoft-office" not in seen:
+                wanted.update(DOCUMENT_SKILLS)
             missing = sorted(wanted - seen)
             checks.append(_check("native_skill_discovery", not missing, "missing: " + ", ".join(missing) if missing else "all required skills discovered"))
         except (SetupFailed, SetupRefused) as exc:
