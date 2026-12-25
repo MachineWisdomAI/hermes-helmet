@@ -784,7 +784,9 @@ class BuilderContractTests(unittest.TestCase):
         for home in (self.root, self.builder):
             path = home / "config.yaml"
             config = runtime._read_config(path)
-            config["model"] = {"provider": "xai-oauth", "default": "grok-4.7"}
+            config["model"] = {
+                "provider": "approved", "default": "approved-model", "context_length": 500_000,
+            }
             path.write_text(runtime._yaml_dump(config), encoding="utf-8")
 
         self.assertEqual(runtime._load_effective_identity(self.root), contract)
