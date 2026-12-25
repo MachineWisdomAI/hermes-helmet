@@ -275,8 +275,8 @@ assert entrypoint.index("unset GH_TOKEN") < entrypoint.index("run_company_skills
 assert entrypoint.index("run_company_skills_import") < entrypoint.index(upstream)
 # Canonical Hermes base pin: immutable tag+digest, no latest/main.
 expected_base = (
-    "nousresearch/hermes-agent:v0.23.3@"
-    "sha256:3e9fe4c6ef36490f43aa0d0d80f9df64e9c92a576eee3042f1a97c8813c05355"
+    "nousresearch/hermes-agent:v1.1.1@"
+    "sha256:ddd4943cdf27b97202d3d045490bc4413cddfffd7d91ba7b04f06964b977ec6f"
 )
 assert f"ARG HERMES_BASE_IMAGE={expected_base}" in dockerfile
 assert f"HERMES_BASE_IMAGE: ${{HERMES_BASE_IMAGE:-{expected_base}}}" in text

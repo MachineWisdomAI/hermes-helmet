@@ -102,9 +102,9 @@ version_out="$(
 )"
 printf '%s\n' "$version_out"
 case "$version_out" in
-    *"Hermes Agent v0.23.3 "*) ;;
+    *"Hermes Agent v1.1.1 "*) ;;
     *)
-        echo "smoke: expected Hermes Agent 0.23.3 in version output" >&2
+        echo "smoke: expected Hermes Agent 1.1.1 in version output" >&2
         exit 1
         ;;
 esac

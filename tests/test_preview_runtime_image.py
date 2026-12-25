@@ -23,16 +23,16 @@ VERIFY = ROOT / ".github" / "workflows" / "verify.yml"
 PINNED_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 USES_RE = re.compile(r"^\s+uses:\s+(\S+)", re.MULTILINE)
 BASE_IMAGE = (
-    "nousresearch/hermes-agent:v0.23.3@"
-    "sha256:3e9fe4c6ef36490f43aa0d0d80f9df64e9c92a576eee3042f1a97c8813c05355"
+    "nousresearch/hermes-agent:v1.1.1@"
+    "sha256:ddd4943cdf27b97202d3d045490bc4413cddfffd7d91ba7b04f06964b977ec6f"
 )
 BASE_AMD64 = (
     "nousresearch/hermes-agent@"
-    "sha256:41468459379a943cf0a25a55589e230d244bd9f95b83cff5eca789470c892fac"
+    "sha256:0f6a4bb65f7dafe51fdcb42428fb58bdb6d529de59299f2ebf24cb6ec03e11c1"
 )
 BASE_ARM64 = (
     "nousresearch/hermes-agent@"
-    "sha256:2b8806377f7ad0b56176a79800515fe6b4a6e545c26b45f4ef402afd4155d00c"
+    "sha256:fae1fe3b85750e06b371af760985355eee6bd648cb36b88946b51cb280ff1aad"
 )
 RUNTIME = "ghcr.io/machinewisdomai/hermes-helmet/runtime"
 

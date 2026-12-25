@@ -1,4 +1,4 @@
-ARG HERMES_BASE_IMAGE=nousresearch/hermes-agent:v0.23.3@sha256:3e9fe4c6ef36490f43aa0d0d80f9df64e9c92a576eee3042f1a97c8813c05355
+ARG HERMES_BASE_IMAGE=nousresearch/hermes-agent:v1.1.1@sha256:ddd4943cdf27b97202d3d045490bc4413cddfffd7d91ba7b04f06964b977ec6f
 FROM ${HERMES_BASE_IMAGE} AS helmet
 
 ARG HERMES_BASE_IMAGE
@@ -38,7 +38,7 @@ USER root
 # Reword just that comment. Fail if the pinned source changes.
 RUN set -eux; \
     redactor=/opt/hermes/agent/redact_secret_sources.py; \
-    printf '%s  %s\n' dacee6fe3409a1a5b947aa7aa833e6f848503a1f31a091d73599777bbf3908c3 "$redactor" | sha256sum -c -; \
+    printf '%s  %s\n' cedb4ad234523403f05e42b193af63af0387fc75f002e4ab4d2a3c007212e1dd "$redactor" | sha256sum -c -; \
     sed -i 's/^# service-account JSON (.*) or a short trailer/# service-account JSON header or a short trailer/' "$redactor"
 
 RUN set -eux; \
