@@ -3,7 +3,7 @@
 
 Build-time only (run by ``deploy/Dockerfile`` as root); never at runtime and never
 into a profile user site. The Hermes base image has three interpreters that the
-bundled ``docx`` and ``powerpoint`` skills can reach, and none shares a site
+bundled Microsoft Office skill can reach, and none shares a site
 directory with another:
 
 - ``/opt/hermes/.venv/bin/python`` -- CPython 3.14, the Hermes virtual environment
