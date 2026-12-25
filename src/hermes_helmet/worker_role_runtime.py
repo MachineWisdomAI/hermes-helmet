@@ -277,7 +277,7 @@ def recover_owned_identity(root: Path, profile: str) -> None:
 def _load_effective_identity(home: Path) -> str | None:
     """Identity Hermes will inject for this home, via the installed loader when present."""
     try:
-        from agent.prompt_builder import load_soul_md
+        from agent.prompt_builder import CONTEXT_FILE_MAX_CHARS, load_soul_md
         from hermes_constants import reset_hermes_home_override, set_hermes_home_override
     except ImportError:
         return _read_profile_identity(home)
@@ -287,7 +287,27 @@ def _load_effective_identity(home: Path) -> str | None:
     with tempfile.TemporaryDirectory() as scratch:
         token = set_hermes_home_override(scratch)
         try:
-            return load_soul_md(home_override=home)
+            context_length = None
+            config_path = home / "config.yaml"
+            identity = _read_profile_identity(home)
+            if identity and config_path.is_file():
+                config = _read_config(config_path)
+                limit = config.get("context_file_max_chars")
+                if isinstance(limit, (int, float)) and limit > 0:
+                    (Path(scratch) / "config.yaml").write_text(
+                        _yaml_dump({"context_file_max_chars": limit}), encoding="utf-8"
+                    )
+                elif len(identity) > CONTEXT_FILE_MAX_CHARS:
+                    from agent.model_metadata import get_model_context_length
+
+                    model = config.get("model")
+                    if isinstance(model, dict) and model.get("default"):
+                        context_length = get_model_context_length(
+                            model["default"],
+                            provider=model.get("provider") or "",
+                            config_context_length=model.get("context_length"),
+                        )
+            return load_soul_md(context_length=context_length, home_override=home)
         finally:
             reset_hermes_home_override(token)
 

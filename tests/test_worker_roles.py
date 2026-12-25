@@ -773,6 +773,29 @@ class BuilderContractTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "action required: company contract missing or stale for builder"):
                 runtime.verify(self.root, POLICY.worker_roles, provider="approved", model="approved-model", turns=2000)
 
+    def test_installed_loader_uses_the_model_window_for_a_long_contract(self):
+        if installed_identity_loader() is None:
+            self.skipTest("installed Hermes identity loader is not importable")
+        self.provision()
+        from agent.prompt_builder import CONTEXT_FILE_MAX_CHARS
+
+        contract = ("Company contract fixture.\n" * (CONTEXT_FILE_MAX_CHARS // 24 + 1)) + "End of contract."
+        (self.root / "SOUL.md").write_text(contract, encoding="utf-8")
+        for home in (self.root, self.builder):
+            path = home / "config.yaml"
+            config = runtime._read_config(path)
+            config["model"] = {"provider": "xai-oauth", "default": "grok-4.7"}
+            path.write_text(runtime._yaml_dump(config), encoding="utf-8")
+
+        self.assertEqual(runtime._load_effective_identity(self.root), contract)
+        self.assertEqual(runtime._load_effective_identity(self.builder), contract)
+
+        path = self.builder / "config.yaml"
+        config = runtime._read_config(path)
+        config["context_file_max_chars"] = CONTEXT_FILE_MAX_CHARS
+        path.write_text(runtime._yaml_dump(config), encoding="utf-8")
+        self.assertNotEqual(runtime._load_effective_identity(self.builder), contract)
+
 
 def _private_backup_root():
     return ".helmet-private"
