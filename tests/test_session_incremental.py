@@ -83,7 +83,7 @@ class IncrementalTests(unittest.TestCase):
         self.assertTrue(self.source().describe('a').get('pending'))
 
     def test_oversized_body_stays_pending_and_small_session_progresses(self):
-        self.add('a','x'*(inc.MAX_SOURCE_BYTES*2));self.add('b','small')
+        self.add('a','x'*(inc.MAX_SOURCE_BYTES+1));self.add('b','small')
         calls=[]
         def render(conn,sid):
             calls.append(sid);return {'id':sid,'messages':[]}
@@ -93,6 +93,16 @@ class IncrementalTests(unittest.TestCase):
         result=[json.loads(line) for line in out.getvalue().split(b'\n') if line]
         self.assertEqual(calls,['b'])
         self.assertEqual([r['type'] for r in result],['header','pending','session','end'])
+
+    def test_ordinary_multimegabyte_session_is_selected_with_bounded_output(self):
+        self.add('large','synthetic '*220000)
+        source=self.source();row=source.describe('large')
+        self.assertGreater(row['source_bytes'],1024*1024)
+        self.assertFalse(row.get('pending'))
+        output=io.BytesIO();inc.produce(source,output,'selected',[row])
+        rows=[json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual([r['type'] for r in rows],['header','session','end'])
+        self.assertLess(len(output.getvalue()),inc.MAX_OUTPUT_BYTES)
 
     def test_stricter_operator_message_bound_is_honored_before_body_loading(self):
         self.add('a','first')
