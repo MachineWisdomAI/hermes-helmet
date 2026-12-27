@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib
 import json
 import os
 from pathlib import Path
@@ -101,18 +102,53 @@ def redaction_identity() -> str:
     import agent.redact as redactor
     import hermes_cli.session_export_md as renderer
     try:
-        with redactor._VAULT_REDACTION_LOCK:
-            vault = tuple(redactor._VAULT_REDACTION_VALUES.get(redactor._vault_scope(), {}))
+        modules = [redactor, renderer]
+        if hasattr(redactor, '_VAULT_REDACTION_LOCK'):
+            # Older native runtime: the registries lived on the facade itself.
+            with redactor._VAULT_REDACTION_LOCK:
+                vault = tuple(redactor._VAULT_REDACTION_VALUES.get(redactor._vault_scope(), {}))
+        else:
+            # Current Hermes keeps exact values in their profile-scoped owner.
+            owner = importlib.import_module(redactor.redact_registered_vault_values.__module__)
+            vault = tuple(owner.vault_values(owner.vault_scope()))
+            modules.append(owner)
+        source_values = ()
+        if hasattr(redactor, 'redact_secret_source_values'):
+            from hermes_constants import hermes_home_key
+            owner = importlib.import_module(redactor.redact_secret_source_values.__module__)
+            source_values = tuple(owner.secret_source_values(hermes_home_key()))
+            modules.append(owner)
         with redactor._registry_lock:
             plugins = redactor._PLUGIN_PREFIX_PATTERNS
             patterns = [(str(k), list(v)) for k, v in sorted(plugins.items())]
-        material = b'helmet-session-snapshot-v1\0'
-        for module in (redactor, renderer):
+        material = b'helmet-session-snapshot-v2\0'
+        for module in modules:
             material += Path(module.__file__).read_bytes() + b'\0'
-        material += _json([vault, patterns]).encode()
+        material += _json([vault, source_values, patterns]).encode()
         return _digest(material)
-    except (AttributeError, OSError, TypeError):
+    except (AttributeError, ImportError, OSError, TypeError):
         raise SnapshotError('runtime redaction identity is unavailable') from None
+
+
+def _assert_exports_safe(db, limit: int) -> None:
+    """Use the native runtime's pre-load session and message guards."""
+    if callable(getattr(db, 'search_sessions', None)):
+        sessions = db.search_sessions(source=None, limit=100000)
+        session_ids = [session['id'] for session in sessions]
+        guard = db.assert_exports_safe
+    else:
+        # Hermes v1.1.1 moved these APIs from SessionDB to persistence. Follow
+        # the native CLI's transfer-export guard before loading any histories.
+        from hermes_cli.session_export import assert_exports_safe
+        from persistence.conversation.sessions import SessionWindow
+        sessions = db._store.sessions.search_sessions(window=SessionWindow(limit=100000))
+        session_ids = [entry.session.session_id for entry in sessions]
+        def guard(ids, *, max_messages):
+            assert_exports_safe(db._store, ids, max_messages=max_messages)
+    if len(sessions) >= 100000:
+        raise SnapshotError('snapshot session limit reached')
+    if limit:
+        guard(session_ids, max_messages=limit)
 
 
 def export_snapshot(cache_dir: Path, output) -> int:
@@ -123,12 +159,7 @@ def export_snapshot(cache_dir: Path, output) -> int:
     # Spool only redacted data; keep stdout empty until every session succeeds.
     with tempfile.TemporaryFile(mode='w+', encoding='utf-8') as spool:
         with SessionDB(read_only=True) as db:
-            sessions = db.search_sessions(source=None, limit=100000)
-            if len(sessions) >= 100000:
-                raise SnapshotError('snapshot session limit reached')
-            limit = resolved_max_export_messages()
-            if limit:
-                db.assert_exports_safe([s['id'] for s in sessions], max_messages=limit)
+            _assert_exports_safe(db, resolved_max_export_messages())
             records = db.export_all(source=None, include_compacted=False, include_inactive=True)
             ids = set()
             for record in records:

@@ -5,6 +5,9 @@ All notable changes to Hermes Helmet are recorded here. The project follows
 
 ## Unreleased
 
+- Restore complete, redacted session snapshots on Hermes Agent 1.1.1 by following
+  its moved profile-scoped redaction registries and native persistence export guards.
+
 - Pin the Docker runtime base to Hermes Agent 1.1.1 and use its bundled
   Microsoft Office skill in the writing image.
 - Update the runtime image to GitHub CLI 2.108.0, built with Go 1.27.5 and
