@@ -5,6 +5,8 @@ All notable changes to Hermes Helmet are recorded here. The project follows
 
 ## Unreleased
 
+- Bound incremental telemetry discovery and selected export before message materialization; retain native redaction, accepted fingerprints, and pending records.
+
 - Restore complete, redacted session snapshots on Hermes Agent 1.1.1 by following
   its moved profile-scoped redaction registries and native persistence export guards.
 
