@@ -21,7 +21,7 @@ bulk representation, including inactive rows, and applies the existing native
 force-mode redactor; no raw fallback is available.
 
 Fixed ceilings are 100,000 inventory identities, 8 MiB inventory output, 100
-selected sessions, 1 MiB request input, 2,000 messages and 1 MiB stored bytes per
+selected sessions, 1 MiB request input, 2,000 messages and 16 MiB stored bytes per
 selected session (or a stricter configured native message guard), 32 KiB session metadata, 8 MiB per encoded record, and 16 MiB
 selected output. Selection and byte preflight happen before body conversion.
 Oversized or changed sessions return bounded pending descriptors while smaller
