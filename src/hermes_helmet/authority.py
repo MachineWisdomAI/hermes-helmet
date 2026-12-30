@@ -131,6 +131,7 @@ TOP_LEVEL_POLICY_KEYS = frozenset(
         "assignee",
         "inference_provider",
         "inference_model",
+        "inference_openai_runtime",
         "worker_max_turns",
         "ready_label",
         "dispatch_label",
@@ -309,6 +310,7 @@ class Policy:
     # separate field: ``repositories`` is the implementation allowlist and
     # must never absorb review grants.
     review_repositories: tuple[Repository, ...] = ()
+    inference_openai_runtime: str | None = None
 
     @property
     def review_scope(self) -> tuple[Repository, ...]:
@@ -1278,6 +1280,18 @@ def policy_from_mapping(raw: Mapping[str, object]) -> Policy:
     except ValueError as exc:
         raise _field_error("worker_roles", str(exc)) from exc
 
+    inference_openai_runtime = None
+    if "inference_openai_runtime" in raw:
+        from .provider_selection import ProviderSelectionError, validate_openai_runtime
+
+        inference_openai_runtime = _require_non_empty_string(raw, "inference_openai_runtime")
+        try:
+            validate_openai_runtime(inference_provider, inference_openai_runtime)
+        except ProviderSelectionError as exc:
+            raise _field_error("inference_openai_runtime", str(exc)) from exc
+        if worker_roles is None or worker_roles.inference_overrides:
+            raise _field_error("inference_openai_runtime", "requires one shared route across managed worker roles")
+
     return Policy(
         worker_roles=worker_roles,
         version=version,
@@ -1288,6 +1302,7 @@ def policy_from_mapping(raw: Mapping[str, object]) -> Policy:
         github_identity=worker,
         inference_provider=inference_provider,
         inference_model=inference_model,
+        inference_openai_runtime=inference_openai_runtime,
         worker_max_turns=worker_max_turns,
         required_label=required_label,
         repositories=repositories,
@@ -1938,6 +1953,8 @@ def authority_public_dict(policy: Policy) -> dict[str, object]:
             }
             for route in policy.issue_routes
         ]
+    if policy.inference_openai_runtime is not None:
+        result["inference_openai_runtime"] = policy.inference_openai_runtime
     if policy.worker_roles is not None:
         roles = policy.worker_roles
         result["worker_roles"] = {

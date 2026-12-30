@@ -24,6 +24,10 @@ import shutil
 import subprocess
 from typing import Callable
 
+from .provider_selection import (
+    CODEX_APP_SERVER, ProviderSelectionError, apply_openai_runtime, check_model_transport,
+    validate_openai_runtime,
+)
 from .worker_roles import PROFILE_RE, WorkerRoles
 
 HERMES = "hermes"
@@ -375,7 +379,35 @@ def _read_config(path: Path) -> dict:
     return value
 
 
-def verify(root: Path, roles: WorkerRoles, *, provider: str, model: str, turns: int) -> None:
+def _validate_runtime(provider: str, openai_runtime: str | None, roles: WorkerRoles) -> None:
+    validate_openai_runtime(provider, openai_runtime)
+    if openai_runtime == CODEX_APP_SERVER and roles.inference_overrides:
+        raise RuntimeError("the App Server route requires one shared model across managed worker roles")
+
+
+def _configured_effort(roles: WorkerRoles, role: str, model: str, openai_runtime: str | None) -> str | None:
+    if roles.sonnet_55_effort and openai_runtime != CODEX_APP_SERVER:
+        return dict(roles.sonnet_55_effort)[role] if is_sonnet_55(model) else None
+    return dict(roles.reasoning_effort).get(role)
+
+
+def _require_codex_cli(home: Path, model_config: dict) -> None:
+    binary = model_config.get("codex_bin", "codex")
+    env = dict(os.environ, HERMES_HOME=str(home), HERMES_PROFILE=home.name)
+    env["PATH"] = os.pathsep.join((str(home / "bin"), str(home / "home/.local/bin"), env.get("PATH", "")))
+    try:
+        if not isinstance(binary, str) or not binary:
+            raise ValueError("invalid executable")
+        subprocess.run([binary, "app-server", "--help"], env=env, check=True, timeout=10,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        raise RuntimeError(f"Codex App Server CLI unavailable: {home.name}") from None
+
+
+def verify(root: Path, roles: WorkerRoles, *, provider: str, model: str, turns: int,
+           openai_runtime: str | None = None) -> None:
+    _validate_runtime(provider, openai_runtime, roles)
+    codex_profiles = []
     paths = [(None, root)] + [(role, root / "profiles" / name) for role, name in roles.profiles]
     for role, home in paths:
         config = _read_config(home / "config.yaml")
@@ -387,12 +419,25 @@ def verify(root: Path, roles: WorkerRoles, *, provider: str, model: str, turns: 
         if role is None:
             continue
         role_provider, role_model = roles.inference(role, provider, model)
-        if (config.get("model", {}).get("provider"), config.get("model", {}).get("default")) != (role_provider, role_model):
+        model_config = config.get("model", {})
+        if not isinstance(model_config, dict) or (model_config.get("provider"), model_config.get("default")) != (role_provider, role_model):
             raise RuntimeError(f"worker model drift: {home.name}")
+        actual_runtime = model_config.get("openai_runtime")
+        if openai_runtime == CODEX_APP_SERVER:
+            if actual_runtime != CODEX_APP_SERVER:
+                raise RuntimeError(f"worker runtime drift: {home.name}")
+            if config.get("fallback_providers", []) != [] or "fallback_model" in config:
+                raise RuntimeError(f"worker fallback drift: {home.name}")
+            try:
+                check_model_transport(model_config)
+            except ProviderSelectionError:
+                raise RuntimeError(f"worker transport drift: {home.name}") from None
+            codex_profiles.append((home, model_config))
+        elif str(actual_runtime).strip().lower() == CODEX_APP_SERVER:
+            raise RuntimeError(f"worker runtime drift: {home.name}")
         if config.get("agent", {}).get("max_turns") != turns:
             raise RuntimeError(f"worker budget drift: {home.name}")
-        effort = (dict(roles.sonnet_55_effort).get(role) if roles.sonnet_55_effort and is_sonnet_55(role_model)
-                  else None if roles.sonnet_55_effort else dict(roles.reasoning_effort).get(role))
+        effort = _configured_effort(roles, role, role_model, openai_runtime)
         if effort is not None and config.get("agent", {}).get("reasoning_overrides", {}).get(role_model) != effort:
             raise RuntimeError(f"worker reasoning effort drift: {home.name}")
         if kanban.get("decompose") is not False or kanban.get("dispatch_in_gateway") is not False:
@@ -411,6 +456,8 @@ def verify(root: Path, roles: WorkerRoles, *, provider: str, model: str, turns: 
                 raise RuntimeError(f"Sonnet effort policy drift: {home.name}")
     for _, name in roles.profiles:
         _require_delivered_identity(root, root / "profiles" / name)
+    for home, model_config in codex_profiles:
+        _require_codex_cli(home, model_config)
 
 
 def create_profile(name: str, role: str, hermes_bin: str = HERMES) -> None:
@@ -419,11 +466,14 @@ def create_profile(name: str, role: str, hermes_bin: str = HERMES) -> None:
 
 
 def provision(root: Path, roles: WorkerRoles, *, provider: str, model: str, turns: int,
+              openai_runtime: str | None = None,
               create: Callable[[str, str], None] = create_profile,
               guard: Callable[[], None] = require_drained,
               runtime_check: Callable[..., None] | None = None) -> None:
     """Transactional leaf updates; preserve unrelated profile state on reinstallation."""
+    _validate_runtime(provider, openai_runtime, roles)
     guard()
+    use_codex = openai_runtime == CODEX_APP_SERVER
     builder = root / "profiles" / roles.profile("builder")
     template = _read_config(builder / "config.yaml")
     snapshots: dict[Path, tuple[bytes, int] | None] = {}
@@ -462,20 +512,31 @@ def provision(root: Path, roles: WorkerRoles, *, provider: str, model: str, turn
                 created_profiles.append(home)
                 create(name, role)
             config = _read_config(home / "config.yaml") if (home / "config.yaml").exists() else {}
+            if use_codex:
+                if isinstance(config.get("model"), str):
+                    config["model"] = {}
+                model_config = config.setdefault("model", {})
+                if not isinstance(model_config, dict):
+                    raise RuntimeError(f"invalid worker model configuration: {name}")
+                template_model = template.get("model", {})
+                if isinstance(template_model, dict) and "codex_bin" in template_model:
+                    model_config.setdefault("codex_bin", template_model["codex_bin"])
             if role != "builder":
-                existing_agent = copy.deepcopy(config.get("agent", {}))
-                existing_overrides = copy.deepcopy(existing_agent.get("reasoning_overrides", {}))
-                # Use company-approved configuration, but retain unrelated role-specific keys.
-                for key in ("model", "agent", "fallback_providers", "provider_routing", "providers"):
-                    if key in template:
-                        config[key] = copy.deepcopy(template[key])
-                if "fallback_providers" in template and "fallback_model" not in template:
-                    config.pop("fallback_model", None)
-                if roles.sonnet_55_effort:
-                    config.setdefault("agent", {}).update(existing_agent)
-                if existing_overrides:
-                    config.setdefault("agent", {}).setdefault("reasoning_overrides", {}).update(existing_overrides)
-                for filename in (".env", "home/.gitconfig"):
+                if not use_codex:
+                    existing_agent = copy.deepcopy(config.get("agent", {}))
+                    existing_overrides = copy.deepcopy(existing_agent.get("reasoning_overrides", {}))
+                    # Native execution reuses the shared provider settings.
+                    for key in ("model", "agent", "fallback_providers", "provider_routing", "providers"):
+                        if key in template:
+                            config[key] = copy.deepcopy(template[key])
+                    if "fallback_providers" in template and "fallback_model" not in template:
+                        config.pop("fallback_model", None)
+                    if roles.sonnet_55_effort:
+                        config.setdefault("agent", {}).update(existing_agent)
+                    if existing_overrides:
+                        config.setdefault("agent", {}).setdefault("reasoning_overrides", {}).update(existing_overrides)
+                # App Server roles keep their own environment and grants.
+                for filename in (("home/.gitconfig",) if use_codex else (".env", "home/.gitconfig")):
                     source = builder / filename
                     if source.is_file() and not source.is_symlink():
                         write(home / filename, source.read_bytes())
@@ -518,9 +579,13 @@ def provision(root: Path, roles: WorkerRoles, *, provider: str, model: str, turn
                 if config.get("fallback_model") == primary:
                     config.pop("fallback_model")
             config.setdefault("model", {}).update(provider=role_provider, default=role_model)
+            try:
+                apply_openai_runtime(config, openai_runtime)
+            except ProviderSelectionError as exc:
+                raise RuntimeError(f"incompatible worker transport settings: {name}") from exc
             config.setdefault("agent", {})["max_turns"] = turns
-            effort = dict(roles.reasoning_effort).get(role)
-            if effort is not None and not roles.sonnet_55_effort:
+            effort = _configured_effort(roles, role, role_model, openai_runtime)
+            if effort is not None and (use_codex or not roles.sonnet_55_effort):
                 config["agent"].setdefault("reasoning_overrides", {})[role_model] = effort
                 for backup in config.get("fallback_providers", []):
                     if isinstance(backup, dict) and isinstance(backup.get("model"), str):
@@ -548,7 +613,7 @@ def provision(root: Path, roles: WorkerRoles, *, provider: str, model: str, turn
         config.setdefault("kanban", {}).update(max_in_progress=roles.max_in_progress,
                                                max_in_progress_per_profile=roles.max_in_progress_per_profile)
         write(root / "config.yaml", _yaml_dump(config).encode())
-        verify(root, roles, provider=provider, model=model, turns=turns)
+        verify(root, roles, provider=provider, model=model, turns=turns, openai_runtime=openai_runtime)
         if runtime_check is not None:
             runtime_check(root, roles)
     except BaseException:
@@ -608,7 +673,8 @@ def verification_program(policy, *, state_root: str, gh_bin: str = "gh",
         "from hermes_helmet.worker_role_runtime import verify, verify_identity; "
         f"roles = WorkerRoles({roles.profiles!r}, {roles.max_in_progress!r}, {roles.max_in_progress_per_profile!r}, {roles.reasoning_effort!r}, {roles.sonnet_55_effort!r}, {roles.inference_overrides!r}); "
         f"verify(Path({state_root!r}), roles, provider={policy.inference_provider!r}, "
-        f"model={policy.inference_model!r}, turns={policy.worker_max_turns!r}); "
+        f"model={policy.inference_model!r}, turns={policy.worker_max_turns!r}, "
+        f"openai_runtime={getattr(policy, 'inference_openai_runtime', None)!r}); "
         f"verify_identity(Path({state_root!r}), roles, {policy.worker_github_login!r}, "
         f"gh_bin={gh_bin!r}, git_credential_helper={git_credential_helper!r})"
     )
@@ -640,7 +706,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.check_drained:
         require_drained(args.hermes)
         return 0
-    kwargs = dict(provider=policy.inference_provider, model=policy.inference_model, turns=policy.worker_max_turns)
+    kwargs = dict(provider=policy.inference_provider, model=policy.inference_model, turns=policy.worker_max_turns,
+                  openai_runtime=policy.inference_openai_runtime)
     identity = lambda root, roles: verify_identity(root, roles, policy.worker_github_login,
                          gh_bin=args.gh, git_credential_helper=args.git_credential_helper)
     if args.verify:

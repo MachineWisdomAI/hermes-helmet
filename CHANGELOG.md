@@ -5,6 +5,12 @@ All notable changes to Hermes Helmet are recorded here. The project follows
 
 ## Unreleased
 
+- Install the bundled first-officer skills for Google Antigravity with
+  `helmet install-skills --target antigravity`.
+- Pin an optional Codex App Server route for managed workers, with per-role
+  reasoning effort and fallback disabled. Existing native routes remain
+  available for defaults and deliberate switches.
+
 - Permit bounded multi-megabyte incremental sessions with a 16 MiB stored-source
   ceiling while retaining independent encoded-output and message limits.
 

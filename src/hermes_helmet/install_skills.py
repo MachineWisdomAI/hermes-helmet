@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Install portable Hermes Helmet Captain skills into host skill directories.
 
-Supported targets (static validation covers all three):
+Supported targets:
 
 - codex:   ~/.codex/skills/<name>/SKILL.md
 - claude:  ~/.claude/skills/<name>/SKILL.md
 - hermes:  ~/.hermes/skills/hermes-helmet/<name>/SKILL.md
+- antigravity (explicit opt-in): ~/.gemini/config/skills/<name>/SKILL.md
 
 This path is an explicit setup action for Captain/orchestrator skills only.
 Executor company packs use ``company_skills`` and never write these host-global
@@ -36,6 +37,7 @@ DEFAULT_TARGETS = frozenset({"codex", "claude", "hermes"})
 
 # Relative destinations under $HOME (or --prefix).
 TARGET_RELATIVE = {
+    "antigravity": Path(".gemini/config/skills"),
     "codex": Path(".codex/skills"),
     "claude": Path(".claude/skills"),
     "hermes": Path(".hermes/skills/hermes-helmet"),
@@ -207,7 +209,7 @@ def install_skills(
 ) -> list[str]:
     global _LAST_REPORT
     selected = list(targets) if targets else sorted(DEFAULT_TARGETS)
-    unknown = [item for item in selected if item not in DEFAULT_TARGETS]
+    unknown = [item for item in selected if item not in TARGET_RELATIVE]
     if unknown:
         raise InstallError(f"unsupported install targets: {', '.join(unknown)}")
     skills = iter_bundled_skills(source_root)
@@ -297,7 +299,7 @@ def preflight_skills(
     """Inspect every selected destination without creating or changing paths."""
 
     selected = list(targets) if targets else sorted(DEFAULT_TARGETS)
-    unknown = [item for item in selected if item not in DEFAULT_TARGETS]
+    unknown = [item for item in selected if item not in TARGET_RELATIVE]
     if unknown:
         raise InstallError(f"unsupported install targets: {', '.join(unknown)}")
     skills = iter_bundled_skills(source_root)
@@ -338,7 +340,7 @@ def static_validate_all_targets(source_root: Path | None = None) -> list[str]:
     for skill_dir in skills:
         validate_skill_tree(skill_dir)
         messages.append(f"ok skill {skill_dir.name}")
-    for target in sorted(DEFAULT_TARGETS):
+    for target in sorted(TARGET_RELATIVE):
         path = resolve_target_dir(
             target,
             prefix=Path(tempfile.gettempdir()) / "hermes-helmet-skill-validate",
