@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -228,6 +229,28 @@ class GitHubIssuePollerTests(unittest.TestCase):
             trusted_review_bots=trusted_review_bots,
             worker_completion_contract=worker_completion_contract,
         )
+
+    def test_review_reconciliation_closes_its_ledger_connections(self) -> None:
+        connect = sqlite3.connect
+        connections: list[sqlite3.Connection] = []
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as cleanup:
+            def record_connection(*args, **kwargs) -> sqlite3.Connection:
+                connection = connect(*args, **kwargs)
+                cleanup.callback(connection.close)
+                connections.append(connection)
+                return connection
+
+            root = Path(directory)
+            with mock.patch.object(sqlite3, "connect", side_effect=record_connection):
+                result = poller.reconcile_review_tasks(
+                    self.policy(root), root / "ledger.sqlite3", FakeRunner([])
+                )
+
+            self.assertEqual(result, ([], []))
+            self.assertTrue(connections)
+            for connection in connections:
+                with self.assertRaisesRegex(sqlite3.ProgrammingError, "closed database"):
+                    connection.execute("SELECT 1")
 
     def test_history_reads_overlap_but_remain_bounded_and_fresh(self) -> None:
         class HistoryRunner(FakeRunner):

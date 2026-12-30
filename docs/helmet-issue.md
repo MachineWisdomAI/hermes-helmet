@@ -116,6 +116,13 @@ records the review URL, verdict, reviewed commit, and six-question audit. The
 review never commits, pushes, merges, or triggers a repair task; the Captain
 keeps the merge decision.
 
+The reviewer starts with the affected checks using the repository's documented
+commands. Broader validation follows when required by the repository or needed
+to assess the change. The reviewer verifies mandatory gates on the examined
+commit and records the checks, results, and durations in the Kanban closeout.
+For long checks, look on the same Kanban task for the validation underway and
+any new results or blockers.
+
 Repeating and recovering a review use the same path:
 
 - A push while a request is pending does not create a second task. The task

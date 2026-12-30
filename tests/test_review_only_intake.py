@@ -190,6 +190,22 @@ class ReviewOnlyIntakeTests(unittest.TestCase):
             scopes, {REVIEW_SLUG: "review", WORK_SLUG: "work"}
         )
 
+    def test_both_review_scopes_send_validation_and_progress_guidance(self) -> None:
+        runner = self.runner()
+        result = poller.run_once(self.policy(), self.ledger, runner)
+        self.assertEqual(result.errors, [])
+        self.assertEqual(len(runner.creates), 2)
+        for create in runner.creates:
+            with self.subTest(request=create[create.index("--idempotency-key") + 1]):
+                body = create[create.index("--body") + 1]
+                self.assertIn("repository's documented test commands", body)
+                self.assertIn("Start with the affected checks", body)
+                self.assertIn("mandatory validation gates for the examined commit", body)
+                self.assertIn("Expand validation when the change crosses boundaries", body)
+                self.assertIn("`kanban_comment` on this task", body)
+                self.assertIn("command output out of task comments", body)
+                self.assertIn("Follow the same process to its exit status", body)
+
     def test_repeated_cycle_reuses_task_and_renewal_is_distinct(self) -> None:
         policy = self.policy()
         runner = self.runner()

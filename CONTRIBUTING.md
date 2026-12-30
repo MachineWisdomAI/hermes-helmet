@@ -34,6 +34,25 @@ scripts/verify.sh
 
 5. Open a pull request. Do not merge from the worker path. Do not force-push.
 
+### Optional Python bytecode cache for local verification
+
+For a trusted local run of `scripts/verify.sh`, Python subprocesses that import
+the same modules can reuse bytecode in a private temporary directory. If the
+shell inherits `PYTHONDONTWRITEBYTECODE`, unset it inside the verification
+subshell and override any inherited `PYTHONPYCACHEPREFIX` with a fresh directory.
+Each invocation creates its own cache and removes it on exit. Keep explicit
+interpreter flags such as `-B` as written in the test commands.
+
+```sh
+(
+    review_pycache=$(mktemp -d "${TMPDIR:-/tmp}/helmet-pycache.XXXXXX") || exit 1
+    trap 'rm -rf -- "$review_pycache"' 0
+    unset PYTHONDONTWRITEBYTECODE
+    export PYTHONPYCACHEPREFIX="$review_pycache"
+    scripts/verify.sh
+)
+```
+
 ## Public vs private
 
 Reusable Hermes Helmet behavior lives in this repository. Concrete company logins,

@@ -14,6 +14,7 @@ from hermes_helmet.worker_roles import for_issue, for_role
 
 import argparse
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import closing
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
@@ -1010,7 +1011,7 @@ def _task_reads_for_reconciliation(
     runner: Runner,
 ) -> Runner:
     task_ids: list[str] = []
-    with sqlite3.connect(ledger, timeout=30) as connection:
+    with closing(sqlite3.connect(ledger, timeout=30)) as connection, connection:
         for issue_url, root_task_id in tracked_tasks:
             match = ISSUE_URL_RE.fullmatch(issue_url)
             if match is None or match.group("slug") not in open_pulls:

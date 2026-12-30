@@ -1761,8 +1761,8 @@ def render_review_task_body(
     """Generate the packaged review contract for one requested PR review.
 
     ``review_only_repository`` names the repository when it is admitted for
-    review only (not in the implementation allowlist). The default keeps the
-    contract for allowlisted repositories byte-for-byte unchanged.
+    review only (not in the implementation allowlist). Allowlisted repositories
+    omit the review-only scope marker.
     """
 
     allowlist = ", ".join(repository.slug for repository in policy.repositories)
@@ -1794,9 +1794,18 @@ def render_review_task_body(
         "selected head cannot be fetched or verified, block the task.\n\n"
         "Review the complete merge-base-to-head diff against the PR's actual base "
         "branch, description, linked issue and repository instructions. Inspect "
-        "surrounding code where needed to understand affected behavior. Run relevant "
-        "existing checks; add a focused temporary probe only for a concrete unresolved "
-        "risk. Do not start unrelated hardening, mutation campaigns, new test frameworks "
+        "surrounding code where needed to understand affected behavior.\n\n"
+        "Use the repository's documented test commands. Start with the affected checks. "
+        "Satisfy all mandatory validation gates for the examined commit, using CI results "
+        "for that commit where the repository permits it. Expand validation when the change "
+        "crosses boundaries or focused checks leave a material risk unresolved. Add a "
+        "focused temporary probe only for a concrete unresolved risk.\n\n"
+        "Before a long check, use `kanban_comment` on this task, if available, to name "
+        "the check and why it is needed. Add updates only when there is a new result "
+        "or a change in what is blocking validation. Keep secrets and raw command output "
+        "out of task comments. Follow the same process to its exit status if the terminal "
+        "yields. Record checks, results, and elapsed times in the Kanban closeout.\n\n"
+        "Do not start unrelated hardening, mutation campaigns, new test frameworks "
         "or another reviewer round. You are the assigned independent reviewer; do not "
         "outsource this review. Conclude when the full diff is covered, relevant checks "
         "are complete and specific suspected defects are resolved. Missing essential "
