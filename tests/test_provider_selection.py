@@ -91,6 +91,48 @@ class SelectionTests(unittest.TestCase):
             config = p.project_config({}, p.read_selection(path))
         self.assertEqual(config["model"], {"provider": "openrouter", "default": "~z-ai/glm-latest"})
 
+    def test_app_server_is_manual_only_and_existing_codex_routes_stay_native(self):
+        selection = p.configure([
+            "codex=openai-codex:gpt-5.4", "default=openrouter:vendor/model",
+            "claude=anthropic:claude-sonnet-test", "native=openai-codex:other-model",
+        ], codex_app_server=["codex"])
+        primary, backups = p.effective(selection)
+        self.assertEqual(primary["name"], "default")
+        self.assertEqual([backup["provider"] for backup in backups], ["anthropic", "openai-codex"])
+        pinned = p.choose(selection, "codex")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "providers.json"
+            p.write_selection(path, pinned)
+            self.assertEqual(p.read_selection(path), pinned)
+        cfg = p.project_config({"fallback_model": {"provider": "paid", "model": "old"}}, pinned)
+        self.assertEqual(cfg["model"], {"provider": "openai-codex", "default": "gpt-5.4",
+                                         "openai_runtime": "codex_app_server"})
+        self.assertEqual(cfg["fallback_providers"], [])
+        self.assertNotIn("fallback_model", cfg)
+        cfg["model"]["codex_bin"] = "/example/worker/codex"
+        self.assertEqual(p.project_config(cfg, p.choose(selection, "native"))["model"],
+                         {"provider": "openai-codex", "default": "other-model"})
+
+    def test_app_server_route_rejects_wrong_provider_and_unavailable_auto(self):
+        with self.assertRaisesRegex(p.ProviderSelectionError, "requires provider openai-codex"):
+            p.configure(["or=openrouter:vendor/model"], codex_app_server=["or"])
+        with self.assertRaisesRegex(p.ProviderSelectionError, "must name a configured route"):
+            p.configure(["or=openrouter:vendor/model"], codex_app_server=["missing"])
+        with self.assertRaisesRegex(p.ProviderSelectionError, "auto requires a native route"):
+            p.configure(["codex=openai-codex:gpt-5.4"], codex_app_server=["codex"])
+        pinned = p.configure(["codex=openai-codex:gpt-5.4"], codex_app_server=["codex"], selected="codex")
+        with self.assertRaisesRegex(p.ProviderSelectionError, "auto requires a native route"):
+            p.choose(pinned, "auto")
+        with self.assertRaisesRegex(p.ProviderSelectionError, "requires managed worker roles"):
+            p.project_policy({}, pinned)
+
+    def test_native_projection_keeps_inactive_codex_executable_setting(self):
+        config = {"model": {"provider": "openai-codex", "default": "gpt-5.4",
+                            "openai_runtime": "auto", "codex_bin": "/example/cli/codex"}}
+        projected = p.project_config(config, self.selection)
+        self.assertEqual(projected["model"]["openai_runtime"], "auto")
+        self.assertEqual(projected["model"]["codex_bin"], "/example/cli/codex")
+
     def test_invalid_or_secret_bearing_routes_fail_closed(self):
         for specs in (["broken"], ["a=provider:model", "a=other:model"],
                       ["a=provider:model", "b=provider:model"], ["auto=p:m"], ["a=p:$(secret)"],
@@ -124,6 +166,17 @@ class SelectionTests(unittest.TestCase):
              patch("sys.stderr", new_callable=io.StringIO) as stderr:
             self.assertEqual(main(["providers", "auto", "--worker-runtime", "runtime"]), 1)
         self.assertNotIn("do-not-echo", stderr.getvalue())
+
+    def test_cli_can_configure_and_pin_app_server_without_an_intermediate_switch(self):
+        result = subprocess.CompletedProcess([], 0, '{"selection":null}', '')
+        with patch.object(p.subprocess, "run", return_value=result) as run, \
+             patch("sys.stdout", new_callable=io.StringIO):
+            self.assertEqual(main(["providers", "configure", "--route", "codex=openai-codex:gpt-5.4",
+                                   "--codex-app-server", "codex", "--select", "codex",
+                                   "--worker-runtime", "runtime"]), 0)
+        selection = json.loads(run.call_args.args[0][2])["selection"]
+        self.assertEqual(selection["selected"], "codex")
+        self.assertEqual(selection["routes"][0]["openai_runtime"], "codex_app_server")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-# First-officer plugin for Claude Code and Codex
+# First-officer skills and plugins
 
 Give Hermes the wings to carry your plan through, under its own identity.
 
@@ -25,6 +25,27 @@ path. Do not delete unrelated host skills. Canonical behavior stays in
 `skills/` and the delivery docs.
 
 ## Install
+
+### Google Antigravity
+
+On the Captain host, install the bundled skills into Antigravity's personal
+[skills directory](https://antigravity.google/docs/skills/).
+
+```sh
+helmet install-skills --target antigravity
+```
+
+Start a new local conversation and invoke `/helmet-issue` or `/helmet-review`.
+In the Antigravity CLI, `/skills reload` refreshes an existing conversation's
+skill list. The skills use `helmet` and `gh` on the Captain host with the same
+policy, identity and worker connection described below.
+
+To remove the skills, run the installer with `--target antigravity --dry-run`
+to list the destinations under `~/.gemini/config/skills/`, then remove the
+Hermes Helmet skill folders you installed. If the installer reports a conflict,
+inspect that folder before removing it.
+
+### Claude Code and Codex plugins
 
 The Codex plugin also carries Captain’s Bridge: a read-only panel that
 explains one recorded piece of work in the invoking chat and opens its

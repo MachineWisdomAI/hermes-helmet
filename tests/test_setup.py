@@ -682,6 +682,28 @@ class ProbeSkillsOptionalTests(unittest.TestCase):
             self.assertIn("foreign", (dest / "SKILL.md").read_text(encoding="utf-8"))
             self.assertFalse((prefix / ".codex" / "skills" / "setup-helmet").exists())
 
+    def test_antigravity_is_explicit_and_installs_canonical_skills_idempotently(self) -> None:
+        from hermes_helmet.cli import main
+
+        with tempfile.TemporaryDirectory() as tmp:
+            prefix = Path(tmp)
+            personal = prefix / ".gemini/config/skills"
+            skills.install_skills(prefix=prefix)
+            self.assertFalse(personal.exists())
+            custom = personal / "unrelated" / "SKILL.md"
+            custom.parent.mkdir(parents=True)
+            custom.write_text("personal skill\n")
+
+            argv = ["install-skills", "--target", "antigravity", "--prefix", str(prefix)]
+            for _ in range(2):
+                with patch("builtins.print"):
+                    self.assertEqual(main(argv), 0)
+                self.assertFalse(skills.last_install_report().conflicts)
+                self.assertEqual(custom.read_text(), "personal skill\n")
+                for canonical in skills.iter_bundled_skills():
+                    installed = personal / canonical.name / "SKILL.md"
+                    self.assertEqual(installed.read_bytes(), (canonical / "SKILL.md").read_bytes())
+
     def test_mid_apply_failure_rolls_back_every_new_destination(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             prefix = Path(tmp) / "prefix"

@@ -77,7 +77,7 @@ from hermes_helmet.helmet_issue import (
     wait_for_issue_change,
 )
 from hermes_helmet.install_skills import (
-    DEFAULT_TARGETS,
+    TARGET_RELATIVE,
     install_skills,
     last_install_report,
 )
@@ -1393,7 +1393,9 @@ def cmd_providers(args: argparse.Namespace) -> int:
     try:
         request = {"action": args.provider_action}
         if args.provider_action == "configure":
-            request["selection"] = providers.configure(args.route)
+            request["selection"] = providers.configure(
+                args.route, codex_app_server=args.codex_app_server, selected=args.select,
+            )
         elif args.provider_action == "use":
             request["name"] = args.name
         report = providers.transport_request(shlex.split(args.worker_runtime), request)
@@ -1410,6 +1412,8 @@ def cmd_providers(args: argparse.Namespace) -> int:
             primary, backups = providers.effective(selection)
             print(f"mode:       {selection['selected']}")
             print(f"primary:    {primary['name']} ({primary['provider']}/{primary['model']})")
+            if "openai_runtime" in primary:
+                print(f"runtime:    {primary['openai_runtime']}")
             print("fallbacks:  " + (" -> ".join(f"{r['provider']}/{r['model']}" for r in backups) or "none"))
         activation = report.get("activation") or {}
         if activation:
@@ -1437,6 +1441,10 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("--json", action="store_true")
         if action == "configure":
             command.add_argument("--route", action="append", required=True, help="NAME=PROVIDER:MODEL, repeated in priority order")
+            command.add_argument("--codex-app-server", action="append", default=[], metavar="NAME",
+                                 help="Mark a configured openai-codex route as App Server and manual-only")
+            command.add_argument("--select", default="auto", metavar="NAME",
+                                 help="Pin a named route while saving the list (default: auto)")
         elif action == "use":
             command.add_argument("name", help="Configured route name; disables automatic fallback until auto")
         command.set_defaults(func=cmd_providers)
@@ -1866,14 +1874,14 @@ def build_parser() -> argparse.ArgumentParser:
         "install-skills",
         help=(
             "Explicit setup: install bundled Captain/orchestrator skills into "
-            "Codex/Claude/Hermes skill directories (never used by executor runtime import)"
+            "Antigravity/Codex/Claude/Hermes skill directories (never used by executor runtime import)"
         ),
     )
     install_p.add_argument(
         "--target",
         action="append",
-        choices=sorted(DEFAULT_TARGETS),
-        help="Install target (repeatable). Default: all supported targets",
+        choices=sorted(TARGET_RELATIVE),
+        help="Install target (repeatable). Default: claude, codex and hermes",
     )
     install_p.add_argument(
         "--prefix",

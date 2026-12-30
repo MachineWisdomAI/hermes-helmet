@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 from hermes_helmet import authority, github_issue_poller as poller
 from hermes_helmet.worker_roles import for_issue, for_role, parse_roles
+from hermes_helmet import provider_selection as selection
 from hermes_helmet import worker_role_runtime as runtime
 ROOT = Path(__file__).resolve().parents[1]
 RAW = json.loads((ROOT / 'config/fixtures/exampleco/policy.json').read_text())
@@ -78,6 +79,98 @@ class ProvisionTests(unittest.TestCase):
             self.assertEqual(config['fallback_providers'], [])
             self.assertNotIn('fallback_model', config)
         self.assertEqual(history.read_bytes(), b'retained sessions')
+
+    def test_worker_routes_switch_between_native_and_app_server(self):
+        raw = json.loads(json.dumps(WRITING_RAW))
+        raw['worker_max_turns'] = 2000
+        raw['worker_roles']['sonnet_55_effort'] = {'builder': 'medium', 'reviewer': 'high', 'writing': 'medium'}
+        raw['worker_roles']['inference_overrides'] = {
+            'reviewer': {'provider': 'anthropic', 'model': 'claude-opus-test'},
+        }
+        routes = selection.configure([
+            'openrouter=openrouter:vendor/model', 'claude=anthropic:claude-sonnet-5-5',
+            'codex=openai-codex:gpt-5.4',
+        ], codex_app_server=['codex'])
+        codex = self.root / 'codex-fixture'
+        codex.write_text('#!/bin/sh\n[ "$*" = "app-server --help" ] && [ "${HERMES_HOME##*/}" = "$HERMES_PROFILE" ]\n')
+        codex.chmod(0o700)
+        builder_cfg = self.builder / 'config.yaml'
+        root_config = self.root / 'config.yaml'
+        root_config.write_text('model: {provider: gateway, default: gateway-model}\ncron: {test: keep}\n')
+        policies = {}
+        for route in ('auto', 'codex', 'openrouter', 'codex', 'claude', 'codex'):
+            with self.subTest(route=route):
+                active = selection.choose(routes, route)
+                projected = selection.project_policy(raw, active)
+                if route != 'claude' and route != 'codex':
+                    # A deployment may choose to apply native overrides only for its Claude route.
+                    projected['worker_roles'].pop('inference_overrides', None)
+                policy = authority.policy_from_mapping(projected)
+                policies[route] = policy
+                self.assertEqual(authority.authority_public_dict(policy).get('inference_openai_runtime'),
+                                 policy.inference_openai_runtime)
+                native_settings = selection.project_config(runtime._read_config(builder_cfg), active)
+                if route == 'codex':
+                    native_settings['model']['codex_bin'] = str(codex)
+                builder_cfg.write_text(runtime._yaml_dump(native_settings))
+                kwargs = dict(provider=policy.inference_provider, model=policy.inference_model,
+                              turns=2000, openai_runtime=policy.inference_openai_runtime)
+                if route == 'codex':
+                    for _ in range(2):
+                        runtime.provision(self.root, policy.worker_roles, create=self.create, guard=lambda: None, **kwargs)
+                else:
+                    with patch.object(runtime, '_require_codex_cli') as probe:
+                        runtime.provision(self.root, policy.worker_roles, create=self.create, guard=lambda: None, **kwargs)
+                        probe.assert_not_called()
+                for role, name in policy.worker_roles.profiles:
+                    cfg = runtime._read_config(self.root / 'profiles' / name / 'config.yaml')
+                    if route == 'codex':
+                        self.assertEqual(cfg['model']['openai_runtime'], 'codex_app_server')
+                        self.assertEqual(cfg['fallback_providers'], [])
+                        self.assertNotIn('fallback_model', cfg)
+                        self.assertEqual(cfg['agent']['reasoning_overrides']['gpt-5.4'],
+                                         dict(policy.worker_roles.reasoning_effort)[role])
+                    else:
+                        self.assertNotIn('openai_runtime', cfg['model'])
+                        self.assertNotIn('codex_bin', cfg['model'])
+                    if route == 'claude' and role == 'reviewer':
+                        self.assertEqual(cfg['model']['default'], 'claude-opus-test')
+                gateway = runtime._read_config(root_config)
+                self.assertEqual(gateway['model'], {'provider': 'gateway', 'default': 'gateway-model'})
+                self.assertEqual(gateway['cron'], {'test': 'keep'})
+
+        reviewer = self.root / 'profiles/reviewer/config.yaml'
+        config = runtime._read_config(reviewer)
+        config['fallback_model'] = {'provider': 'paid', 'model': 'legacy'}
+        reviewer.write_text(runtime._yaml_dump(config))
+        program = runtime.verification_program(policies['codex'], state_root=str(self.root))
+        with self.assertRaisesRegex(RuntimeError, 'fallback drift: reviewer'):
+            exec(program, {})
+
+    def test_app_server_missing_cli_rolls_back_all_profiles(self):
+        roles = WRITING_POLICY.worker_roles
+        self.provision(roles)
+        config_path = self.builder / 'config.yaml'
+        config = runtime._read_config(config_path)
+        config['model']['codex_bin'] = str(self.root / 'missing-codex')
+        config_path.write_text(runtime._yaml_dump(config))
+        before = {path: path.read_bytes() for path in self.root.rglob('config.yaml')}
+        with self.assertRaisesRegex(RuntimeError, 'Codex App Server CLI unavailable: builder'):
+            runtime.provision(self.root, roles, provider='openai-codex', model='gpt-5.4', turns=2000,
+                              openai_runtime='codex_app_server', create=self.create, guard=lambda: None)
+        self.assertEqual({path: path.read_bytes() for path in self.root.rglob('config.yaml')}, before)
+
+    def test_native_provision_keeps_inactive_codex_executable_without_probing_it(self):
+        cfg_path = self.builder / 'config.yaml'
+        config = runtime._read_config(cfg_path)
+        config['model'].update(openai_runtime='auto', codex_bin='/example/cli/codex')
+        cfg_path.write_text(runtime._yaml_dump(config))
+        with patch.object(runtime, '_require_codex_cli') as probe:
+            self.provision(WRITING_POLICY.worker_roles)
+            probe.assert_not_called()
+        for _, name in WRITING_POLICY.worker_roles.profiles:
+            config = runtime._read_config(self.root / 'profiles' / name / 'config.yaml')
+            self.assertEqual(config['model']['codex_bin'], '/example/cli/codex')
 
     def test_specialist_model_survives_reprovision_and_preflight(self):
         raw = json.loads(json.dumps(WRITING_RAW))
